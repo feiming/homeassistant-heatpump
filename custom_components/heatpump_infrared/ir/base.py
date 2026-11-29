@@ -140,6 +140,18 @@ class HeatpumpIRBase(ABC):
     max_temp: float = 30.0
     #: Number of discrete fan speeds (excluding AUTO). 0 = AUTO only.
     fan_speeds: int = 5
+    #: Setpoint resolution (°C). Models with a step below 1 get float temps.
+    temperature_step: float = 1.0
+    #: IR modes the unit supports (power off is always available).
+    hvac_modes: tuple[int, ...] = (MODE_AUTO, MODE_HEAT, MODE_COOL, MODE_DRY, MODE_FAN)
+    #: Explicit fan constants to offer. None derives them from ``fan_speeds``.
+    fan_levels: tuple[int, ...] | None = None
+    #: Fixed vertical vane positions (VDIR_* constants). When set, the swing
+    #: modes become "auto" plus these positions instead of off/vertical/...
+    vane_positions: tuple[int, ...] = ()
+    #: Preset names the model understands. When set, get_command() takes a
+    #: ``preset`` keyword (None for no preset).
+    preset_modes: tuple[str, ...] = ()
 
     @abstractmethod
     def get_command(
@@ -151,4 +163,7 @@ class HeatpumpIRBase(ABC):
         swing_v: int = VDIR_AUTO,
         swing_h: int = HDIR_AUTO,
     ) -> Command:
-        """Build and return the IR command for the given state."""
+        """Build and return the IR command for the given state.
+
+        ``temp`` is an int unless ``temperature_step`` is below 1.
+        """

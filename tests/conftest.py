@@ -81,6 +81,7 @@ class _ClimateEntityFeature:
     SWING_MODE = 4
     TURN_ON = 8
     TURN_OFF = 16
+    PRESET_MODE = 32
 
 import enum
 
@@ -137,6 +138,7 @@ _mod("homeassistant.components.climate",
      FAN_HIGH="high",
      FAN_LOW="low",
      FAN_MEDIUM="medium",
+     PRESET_NONE="none",
      SWING_BOTH="both",
      SWING_HORIZONTAL="horizontal",
      SWING_OFF="off",

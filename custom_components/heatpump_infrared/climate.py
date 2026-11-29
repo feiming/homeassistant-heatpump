@@ -11,6 +11,7 @@ from homeassistant.components.climate import (
     FAN_HIGH,
     FAN_LOW,
     FAN_MEDIUM,
+    PRESET_NONE,
     SWING_BOTH,
     SWING_HORIZONTAL,
     SWING_OFF,
@@ -70,7 +71,12 @@ from .ir.base import (
     POWER_OFF,
     POWER_ON,
     VDIR_AUTO,
+    VDIR_DOWN,
+    VDIR_MDOWN,
+    VDIR_MIDDLE,
+    VDIR_MUP,
     VDIR_SWING,
+    VDIR_UP,
     HeatpumpIRBase,
     MODE_AUTO,
     MODE_COOL,
@@ -117,6 +123,15 @@ _HA_HVAC_TO_IR: dict[HVACMode, tuple[int, int]] = {
     HVACMode.HEAT_COOL: (POWER_ON, MODE_AUTO),
 }
 
+# IR mode constant → HA HVAC mode (for models declaring their own modes)
+_IR_MODE_TO_HA: dict[int, HVACMode] = {
+    MODE_AUTO: HVACMode.HEAT_COOL,
+    MODE_HEAT: HVACMode.HEAT,
+    MODE_COOL: HVACMode.COOL,
+    MODE_DRY: HVACMode.DRY,
+    MODE_FAN: HVACMode.FAN_ONLY,
+}
+
 # Swing mode → (vdir, hdir) IR constants
 _HA_SWING_TO_IR: dict[str, tuple[int, int]] = {
     SWING_OFF: (VDIR_AUTO, HDIR_AUTO),
@@ -124,6 +139,19 @@ _HA_SWING_TO_IR: dict[str, tuple[int, int]] = {
     SWING_HORIZONTAL: (VDIR_AUTO, HDIR_SWING),
     SWING_BOTH: (VDIR_SWING, HDIR_SWING),
 }
+
+# Swing modes for models with fixed vane positions: the unit's own "auto"
+# (air swing) plus each position, top to bottom.
+SWING_VANE_AUTO = "auto"
+_VANE_SWING_MODES: dict[int, str] = {
+    VDIR_UP: "highest",
+    VDIR_MUP: "high",
+    VDIR_MIDDLE: "middle",
+    VDIR_MDOWN: "low",
+    VDIR_DOWN: "lowest",
+}
+
+_DEFAULT_IR_MODES = (MODE_AUTO, MODE_HEAT, MODE_COOL, MODE_DRY, MODE_FAN)
 
 
 async def async_setup_entry(
@@ -147,6 +175,8 @@ def _as_float(value: object, default: float) -> float:
 
 def _fan_modes_for_model(model: HeatpumpIRBase) -> list[str]:
     """Return the fan mode list based on how many fan speeds the model supports."""
+    if (levels := getattr(model, "fan_levels", None)) is not None:
+        return [_IR_FAN_TO_HA[level] for level in levels]
     if model.fan_speeds == 0:
         return [FAN_AUTO]
     speeds = [FAN_AUTO, FAN_LOW]
@@ -231,14 +261,44 @@ class HeatpumpIRClimate(InfraredEmitterConsumerEntity, RestoreClimate):
 
         self._attr_min_temp = model.min_temp
         self._attr_max_temp = model.max_temp
-        self._attr_target_temperature_step = 1.0
+        self._temperature_step = float(getattr(model, "temperature_step", 1.0))
+        self._attr_target_temperature_step = self._temperature_step
         self._attr_fan_modes = _fan_modes_for_model(model)
+
+        ir_modes = getattr(model, "hvac_modes", _DEFAULT_IR_MODES)
+        if tuple(ir_modes) != _DEFAULT_IR_MODES:
+            self._attr_hvac_modes = [HVACMode.OFF] + [
+                _IR_MODE_TO_HA[mode] for mode in ir_modes
+            ]
+
+        # Swing mode name → (vdir, hdir) for this model.
+        if vanes := getattr(model, "vane_positions", ()):
+            self._swing_to_ir = {SWING_VANE_AUTO: (VDIR_SWING, HDIR_AUTO)} | {
+                _VANE_SWING_MODES[vdir]: (vdir, HDIR_AUTO) for vdir in vanes
+            }
+            default_swing = SWING_VANE_AUTO
+        else:
+            self._swing_to_ir = _HA_SWING_TO_IR
+            default_swing = SWING_OFF
+        self._attr_swing_modes = list(self._swing_to_ir)
+
+        self._model_presets = tuple(getattr(model, "preset_modes", ()))
+        if self._model_presets:
+            self._attr_supported_features = (
+                self._attr_supported_features | ClimateEntityFeature.PRESET_MODE
+            )
+            self._attr_preset_modes = [PRESET_NONE, *self._model_presets]
+            self._attr_preset_mode = PRESET_NONE
+
+        if vanes or self._model_presets:
+            # Names the vane positions and presets in strings.json.
+            self._attr_translation_key = "heatpump"
 
         # Sensible defaults — overwritten by restore in async_added_to_hass
         self._attr_hvac_mode = HVACMode.OFF
         self._attr_native_target_temperature = 22.0
         self._attr_fan_mode = FAN_AUTO
-        self._attr_swing_mode = SWING_OFF
+        self._attr_swing_mode = default_swing
         self._attr_native_current_temperature = None
 
     async def async_added_to_hass(self) -> None:
@@ -259,7 +319,7 @@ class HeatpumpIRClimate(InfraredEmitterConsumerEntity, RestoreClimate):
 
         last = await self.async_get_last_state()
         if last is not None:
-            if last.state in {m.value for m in HVACMode}:
+            if last.state in {m.value for m in self._attr_hvac_modes}:
                 self._attr_hvac_mode = HVACMode(last.state)
 
             attrs = last.attributes
@@ -271,13 +331,18 @@ class HeatpumpIRClimate(InfraredEmitterConsumerEntity, RestoreClimate):
                 climate_data is not None
                 and (temp := climate_data.native_target_temperature) is not None
             ):
-                self._attr_native_target_temperature = float(round(temp))
+                self._attr_native_target_temperature = float(self._to_step(temp))
 
             if (fan := attrs.get("fan_mode")) and fan in self._attr_fan_modes:
                 self._attr_fan_mode = fan
 
             if (swing := attrs.get("swing_mode")) and swing in self._attr_swing_modes:
                 self._attr_swing_mode = swing
+
+            if self._model_presets and (
+                (preset := attrs.get("preset_mode")) in self._attr_preset_modes
+            ):
+                self._attr_preset_mode = preset
 
             if (off := attrs.get("control_offset")) is not None:
                 self._control_offset = _as_float(off, 0.0)
@@ -416,10 +481,21 @@ class HeatpumpIRClimate(InfraredEmitterConsumerEntity, RestoreClimate):
             await self._apply_state()
         self.async_write_ha_state()
 
+    async def async_set_preset_mode(self, preset_mode: str) -> None:
+        """Set preset mode."""
+        self._attr_preset_mode = preset_mode
+        if self._attr_hvac_mode != HVACMode.OFF:
+            await self._apply_state()
+        self.async_write_ha_state()
+
     async def async_turn_on(self) -> None:
-        """Turn on (restore last non-off mode or default to HEAT_COOL)."""
+        """Turn on (default to HEAT_COOL, or the model's first mode)."""
         if self._attr_hvac_mode == HVACMode.OFF:
-            self._attr_hvac_mode = HVACMode.HEAT_COOL
+            self._attr_hvac_mode = (
+                HVACMode.HEAT_COOL
+                if HVACMode.HEAT_COOL in self._attr_hvac_modes
+                else self._attr_hvac_modes[1]
+            )
         await self._apply_state()
         self.async_write_ha_state()
 
@@ -515,7 +591,14 @@ class HeatpumpIRClimate(InfraredEmitterConsumerEntity, RestoreClimate):
 
         return self._compensated_setpoint() != before
 
-    def _compensated_setpoint(self) -> int:
+    def _to_step(self, value: float) -> float | int:
+        """Round a temperature to the model's step (an int for whole degrees)."""
+        step = self._temperature_step
+        if step >= 1:
+            return int(round(value))
+        return round(value / step) * step
+
+    def _compensated_setpoint(self) -> float | int:
         """Target temperature with the offset bias applied, clamped to the model."""
         target = self._attr_native_target_temperature or self._model.min_temp
         raw = (
@@ -524,7 +607,7 @@ class HeatpumpIRClimate(InfraredEmitterConsumerEntity, RestoreClimate):
             else target + self._control_offset
         )
         clamped = max(self._model.min_temp, min(self._model.max_temp, raw))
-        return int(round(clamped))
+        return self._to_step(clamped)
 
     async def _apply_state(self) -> None:
         """Re-evaluate the feedback loop and send the matching IR command."""
@@ -571,8 +654,8 @@ class HeatpumpIRClimate(InfraredEmitterConsumerEntity, RestoreClimate):
 
         ir_fan = _HA_FAN_TO_IR.get(self._attr_fan_mode or FAN_AUTO, IR_FAN_AUTO)
 
-        swing_v, swing_h = _HA_SWING_TO_IR.get(
-            self._attr_swing_mode or SWING_OFF, (VDIR_AUTO, HDIR_AUTO)
+        swing_v, swing_h = self._swing_to_ir.get(
+            self._attr_swing_mode, (VDIR_AUTO, HDIR_AUTO)
         )
 
         if temp_override is not None:
@@ -583,7 +666,17 @@ class HeatpumpIRClimate(InfraredEmitterConsumerEntity, RestoreClimate):
         ):
             temp = self._compensated_setpoint()
         else:
-            temp = int(self._attr_native_target_temperature or self._model.min_temp)
+            temp = self._to_step(
+                self._attr_native_target_temperature or self._model.min_temp
+            )
+
+        extra = {}
+        if self._model_presets:
+            extra["preset"] = (
+                None
+                if self._attr_preset_mode in (None, PRESET_NONE)
+                else self._attr_preset_mode
+            )
 
         try:
             command = self._model.get_command(
@@ -593,6 +686,7 @@ class HeatpumpIRClimate(InfraredEmitterConsumerEntity, RestoreClimate):
                 temp=temp,
                 swing_v=swing_v,
                 swing_h=swing_h,
+                **extra,
             )
         except Exception:
             _LOGGER.exception(

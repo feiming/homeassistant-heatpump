@@ -49,6 +49,7 @@ from .panasonic import (
     PanasonicNKEHeatpumpIR,
 )
 from .panasonic_fan import PanasonicCeilingFanIR
+from .panasonic_pu3h import PanasonicPU3HHeatpumpIR
 from .philco import PhilcoPHS32HeatpumpIR
 from .samsung import SamsungAQVHeatpumpIR, SamsungFJMHeatpumpIR
 from .sharp import IVTHeatpumpIR, SharpHeatpumpIR
@@ -127,6 +128,7 @@ _REGISTRY: dict[str, type[HeatpumpIRBase]] = {
     "panasonic_jke": PanasonicJKEHeatpumpIR,
     "panasonic_nke": PanasonicNKEHeatpumpIR,
     "panasonic_lke": PanasonicLKEHeatpumpIR,
+    "panasonic_pu3h": PanasonicPU3HHeatpumpIR,
     # Philco
     "philco_phs32": PhilcoPHS32HeatpumpIR,
     # Samsung
@@ -182,6 +184,7 @@ MODELS: list[tuple[str, str, str]] = [
     ("Panasonic", "panasonic_nke", "Panasonic NKE"),
     ("Panasonic", "panasonic_lke", "Panasonic LKE"),
     ("Panasonic", "panasonic_ckp", "Panasonic CKP (older)"),
+    ("Panasonic", "panasonic_pu3h", "Panasonic S2403PU3H (cool only, nanoe X)"),
     ("Philco", "philco_phs32", "Philco PHS32"),
     ("Samsung", "samsung_aqv", "Samsung AQV"),
     ("Samsung", "samsung_fjm", "Samsung FJM"),

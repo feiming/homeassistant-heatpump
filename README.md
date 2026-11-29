@@ -1,8 +1,8 @@
 # Heatpump Infrared — Home Assistant Custom Component
 
-Control split-system heat pumps and air conditioners via IR blaster from Home Assistant. Protocols ported from the [arduino-heatpumpir](https://github.com/ToniA/arduino-heatpumpir) library.
+Control split-system heat pumps and air conditioners via IR blaster from Home Assistant. Most protocols are ported from the [arduino-heatpumpir](https://github.com/ToniA/arduino-heatpumpir) library; the Panasonic S2403PU3H protocol was decoded from captures of its own remote.
 
-## Supported models (47)
+## Supported models (48)
 
 | Brand | Models |
 |---|---|
@@ -25,7 +25,7 @@ Control split-system heat pumps and air conditioners via IR blaster from Home As
 | Mitsubishi Heavy | ZJ, ZEA, ZM, FDTC |
 | Nibe | — |
 | Olimpia Splendid | Maestro |
-| Panasonic | DKE, EKE, JKE, NKE, LKE, CKP |
+| Panasonic | DKE, EKE, JKE, NKE, LKE, CKP, S2403PU3H (cool only, nanoe X) |
 | Philco | PHS32 |
 | Samsung | AQV, FJM |
 | Sharp | AY-ZP40KR |
@@ -60,6 +60,7 @@ Control split-system heat pumps and air conditioners via IR blaster from Home As
         ├── climate.py
         ├── config_flow.py
         ├── const.py
+        ├── fan.py
         ├── manifest.json
         ├── strings.json
         ├── translations/
@@ -123,6 +124,10 @@ data:
 
 Supported HVAC modes depend on the model but generally include: `off`, `heat`, `cool`, `dry`, `fan_only`.
 
+Some models expose more of their remote:
+
+- **Panasonic S2403PU3H** — cool, dry and fan only; 0.5 °C steps; all five fan speeds; swing modes `auto` (air swing) plus the five vane positions `highest` to `lowest`; and a `nanoe_x` preset. Fan mode always sends 27 °C, as the remote does. The protocol was decoded from captures of the unit's own remote.
+
 ## Troubleshooting
 
 **Commands have no effect**
@@ -133,8 +138,11 @@ Supported HVAC modes depend on the model but generally include: `off`, `heat`, `
 **My model is not listed**
 - Open an issue with the brand/model name and, if possible, a link to the remote control part number
 - The protocols are ported from [arduino-heatpumpir](https://github.com/ToniA/arduino-heatpumpir); if your model is there but missing here, PRs are welcome
+- Otherwise the protocol can be decoded from your own remote: capture its codes with an IR receiver (e.g. ESPHome `remote_receiver` with `dump: pronto`), pressing one button at a time so each change is isolated, and attach them to the issue. That is how the Panasonic S2403PU3H was added. On an ESP32-C3, set `idle: 5ms` so two-frame codes are split into their frames instead of being cut short
 
 ## Development
+
+Requires Python 3.14 (`infrared-protocols` 6.x is not published for older versions).
 
 ```bash
 # Install test dependencies
@@ -144,11 +152,31 @@ pip install -r requirements-test.txt
 pytest
 ```
 
-Tests cover all 47 models: correct command generation, timing alternation, 38 kHz modulation, and protocol-specific frame structure.
+Tests cover all 48 models: correct command generation, timing alternation, 38 kHz modulation, and protocol-specific frame structure.
+
+The Panasonic S2403PU3H is also checked against every code captured from its remote — all 4,248 mode/fan/vane/temperature/nanoe X combinations plus the off code — stored in `tests/fixtures/panasonic_pu3h_captured.json.gz`. If you re-capture the remote, rebuild the fixture from the wig:
+
+```bash
+python scripts/build_pu3h_fixture.py hair_wigs/panasonic-captured.wig.json
+```
+
+### Model capabilities
+
+A model is a `HeatpumpIRBase` subclass in `custom_components/heatpump_infrared/ir/`, registered in `ir/__init__.py`. By default the climate entity offers every HVAC mode, whole-degree steps and off/vertical/horizontal/both swing. A model can narrow or extend that with these optional class attributes:
+
+| Attribute | Effect |
+|---|---|
+| `hvac_modes` | IR modes the unit supports (`MODE_*`); off is always added |
+| `temperature_step` | Setpoint resolution; below 1 the model receives float temperatures |
+| `fan_levels` | Exact fan constants to offer, instead of deriving them from `fan_speeds` |
+| `vane_positions` | Fixed vertical vane positions (`VDIR_*`); swing modes become `auto` plus these positions |
+| `preset_modes` | Preset names; `get_command()` then receives a `preset=` keyword (`None` for none) |
+
+New swing or preset names need a label under `entity.climate.heatpump.state_attributes` in `strings.json` and `translations/en.json`.
 
 ## Credits
 
-IR protocols ported from [ToniA/arduino-heatpumpir](https://github.com/ToniA/arduino-heatpumpir) (GPL-2.0).
+IR protocols ported from [ToniA/arduino-heatpumpir](https://github.com/ToniA/arduino-heatpumpir) (GPL-2.0). The Panasonic S2403PU3H protocol was decoded from captures of the unit's remote.
 
 ## License
 

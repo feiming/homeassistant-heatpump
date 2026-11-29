@@ -41,6 +41,34 @@
       }
     }
   },
+  "entity": {
+    "climate": {
+      "heatpump": {
+        "state_attributes": {
+          "swing_mode": {
+            "state": {
+              "auto": "Auto",
+              "highest": "Highest",
+              "high": "High",
+              "middle": "Middle",
+              "low": "Low",
+              "lowest": "Lowest",
+              "off": "Off",
+              "vertical": "Vertical",
+              "horizontal": "Horizontal",
+              "both": "Both"
+            }
+          },
+          "preset_mode": {
+            "state": {
+              "none": "None",
+              "nanoe_x": "nanoe X"
+            }
+          }
+        }
+      }
+    }
+  },
   "selector": {
     "control_strategy": {
       "options": {
