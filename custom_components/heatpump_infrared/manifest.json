@@ -10,6 +10,6 @@
   "integration_type": "device",
   "iot_class": "assumed_state",
   "issue_tracker": "https://github.com/feiming/homeassistant-heatpump/issues",
-  "requirements": ["infrared-protocols>=6.3.0"],
-  "version": "1.7.0"
+  "requirements": [],
+  "version": "1.7.1"
 }
