@@ -134,6 +134,23 @@ Supported HVAC modes depend on the model but generally include: `off`, `heat`, `
 - Open an issue with the brand/model name and, if possible, a link to the remote control part number
 - The protocols are ported from [arduino-heatpumpir](https://github.com/ToniA/arduino-heatpumpir); if your model is there but missing here, PRs are welcome
 
+## Using these codes with HAIR
+
+[HAIR](https://github.com/DAB-LABS/HAIR) drives an air conditioner from a "wig": a file holding one pre-computed IR code per mode / fan / swing / temperature state. `scripts/export_hair_wigs.py` runs every protocol encoder in this repo over all of its states and writes one wig per model:
+
+```bash
+pip install "infrared-protocols>=6.3.0"
+python scripts/export_hair_wigs.py              # all models -> hair_wigs/
+python scripts/export_hair_wigs.py daikin gree_yan
+python scripts/export_hair_wigs.py --list
+```
+
+Drop a resulting `*.wig.json` onto HAIR's **Closet** tab (or copy it to `/config/hair/wigs/`), then **USE** → **Make a Device**.
+
+- Modes, fan speeds and swing positions match what this integration's climate entity offers. Settings a model cannot tell apart (for example horizontal swing on a unit without it) are left out.
+- The codes are computed, not captured, so run HAIR's **Fit This Wig** to confirm them on your unit.
+- The feedback-sensor control strategies are part of this integration, not of the codes, so they do not carry over.
+
 ## Development
 
 ```bash
